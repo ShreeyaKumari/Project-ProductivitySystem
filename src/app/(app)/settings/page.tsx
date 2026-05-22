@@ -1,218 +1,93 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ThemeToggleSwitch } from '@/components/settings/theme-toggle-switch';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useAuth } from '@/hooks/use-auth';
+import { Plus, Trash2, Lock } from 'lucide-react';
 import {
-  getDefaultQuickLinks,
-  getQuickLinksPreference,
-  getWeatherLocationPreference,
-  getWeatherModePreference,
-  setQuickLinksPreference,
-  setWeatherLocationPreference,
-  setWeatherModePreference,
-  type QuickLinkItem,
-  type WeatherMode,
-} from '@/lib/user-preferences';
-import {
-  getDefaultDashboardWidgetPreferences,
-  loadDashboardWidgetPreferences,
-  saveDashboardWidgetPreferences,
-  type DashboardWidgetKey,
-  type DashboardWidgetPreferences,
-} from '@/lib/dashboard-preferences';
-import { loadUserSettingsFromDb, saveUserSettingsToDb } from '@/lib/user-settings-db';
-import { Plus, Trash2 } from 'lucide-react';
+  type AvailabilityPreferences,
+  type LockedSlot,
+  createSlot,
+  getDefaultAvailabilityPreferences,
+  loadAvailabilityPreferences,
+  saveAvailabilityPreferences,
+} from '@/lib/availability-preferences';
+
+type SlotGroupKey = keyof AvailabilityPreferences;
+
+const GROUPS: { key: SlotGroupKey; title: string; description: string; placeholder: string }[] = [
+  {
+    key: 'weekdays',
+    title: 'Weekdays (Mon–Fri)',
+    description: 'Recurring commitments during the work week. These slots will be locked when the AI builds your schedule.',
+    placeholder: 'Office, College, Lecture',
+  },
+  {
+    key: 'weekends',
+    title: 'Weekends (Sat–Sun)',
+    description: 'Recurring weekend commitments. The AI will not schedule tasks during these slots.',
+    placeholder: 'Sports class, Family time',
+  },
+  {
+    key: 'other',
+    title: 'Other Recurring Blocks',
+    description: 'Commute, gym, prayers, or any other daily ritual you want locked.',
+    placeholder: 'Commute, Gym, Meditation',
+  },
+];
 
 export default function SettingsPage() {
-  const { user } = useAuth();
   const [isMounted, setIsMounted] = useState(false);
-  const [weatherMode, setWeatherMode] = useState<WeatherMode>('device');
-  const [weatherLocation, setWeatherLocation] = useState('');
-  const [weatherSavedMessage, setWeatherSavedMessage] = useState('');
-  const [quickLinks, setQuickLinks] = useState<QuickLinkItem[]>([]);
-  const [newLinkLabel, setNewLinkLabel] = useState('');
-  const [newLinkUrl, setNewLinkUrl] = useState('');
-  const [quickLinkMessage, setQuickLinkMessage] = useState('');
-  const [widgetPreferences, setWidgetPreferences] = useState<DashboardWidgetPreferences>(getDefaultDashboardWidgetPreferences());
-  const [widgetPreferencesMessage, setWidgetPreferencesMessage] = useState('');
-  const [gmailMessage, setGmailMessage] = useState('');
+  const [availability, setAvailability] = useState<AvailabilityPreferences>(getDefaultAvailabilityPreferences());
+  const [drafts, setDrafts] = useState<Record<SlotGroupKey, { label: string; startTime: string; endTime: string }>>({
+    weekdays: { label: '', startTime: '', endTime: '' },
+    weekends: { label: '', startTime: '', endTime: '' },
+    other: { label: '', startTime: '', endTime: '' },
+  });
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
     setIsMounted(true);
-    setWeatherMode(getWeatherModePreference());
-    setWeatherLocation(getWeatherLocationPreference());
-    setQuickLinks(getQuickLinksPreference());
+    setAvailability(loadAvailabilityPreferences());
   }, []);
 
-  useEffect(() => {
-    if (!isMounted) {
+  const persist = (next: AvailabilityPreferences, msg: string) => {
+    setAvailability(next);
+    saveAvailabilityPreferences(next);
+    setMessage(msg);
+  };
+
+  const handleAdd = (group: SlotGroupKey) => {
+    const draft = drafts[group];
+    const slot = createSlot(draft.label, draft.startTime, draft.endTime);
+    if (!slot) {
+      setMessage('Please fill in label, start time, and end time.');
       return;
     }
-
-    let isActive = true;
-
-    async function loadPreferences() {
-      const preferences = await loadDashboardWidgetPreferences(user?.uid);
-      if (isActive) {
-        setWidgetPreferences(preferences);
-      }
-    }
-
-    loadPreferences();
-
-    return () => {
-      isActive = false;
-    };
-  }, [isMounted, user?.uid]);
-
-  useEffect(() => {
-    const userId = user?.uid;
-
-    if (!isMounted || !userId) {
+    if (slot.startTime >= slot.endTime) {
+      setMessage('End time must be after start time.');
       return;
     }
-
-    let isActive = true;
-
-    async function loadGeneralSettings() {
-      const settings = await loadUserSettingsFromDb(userId);
-
-      if (!isActive) {
-        return;
-      }
-
-      if (settings.weatherMode) {
-        setWeatherMode(settings.weatherMode);
-        setWeatherModePreference(settings.weatherMode);
-      }
-
-      if (typeof settings.weatherLocation === 'string') {
-        setWeatherLocation(settings.weatherLocation);
-        setWeatherLocationPreference(settings.weatherLocation);
-      }
-
-      if (settings.quickLinks && settings.quickLinks.length > 0) {
-        setQuickLinks(settings.quickLinks);
-        setQuickLinksPreference(settings.quickLinks);
-      }
-    }
-
-    loadGeneralSettings();
-
-    return () => {
-      isActive = false;
-    };
-  }, [isMounted, user?.uid]);
-
-  const handleDashboardWidgetToggle = async (key: DashboardWidgetKey, checked: boolean) => {
-    const nextPreferences = {
-      ...widgetPreferences,
-      [key]: checked,
-    };
-
-    setWidgetPreferences(nextPreferences);
-    await saveDashboardWidgetPreferences(user?.uid, nextPreferences);
-    setWidgetPreferencesMessage('Dashboard widget choices saved.');
+    persist({ ...availability, [group]: [...availability[group], slot] }, `Added "${slot.label}".`);
+    setDrafts((d) => ({ ...d, [group]: { label: '', startTime: '', endTime: '' } }));
   };
 
-  const handleSaveWeatherLocation = () => {
-    setWeatherModePreference(weatherMode);
-    setWeatherLocationPreference(weatherLocation);
-    saveUserSettingsToDb(user?.uid, {
-      weatherMode,
-      weatherLocation: weatherLocation.trim(),
-    });
-
-    if (weatherMode === 'device') {
-      setWeatherSavedMessage('Saved: weather will use your device location.');
-      return;
-    }
-
-    setWeatherSavedMessage(
-      weatherLocation.trim().length > 0
-        ? `Saved manual weather location: ${weatherLocation.trim()}`
-        : 'Manual mode selected. Please add a location name.'
-    );
+  const handleRemove = (group: SlotGroupKey, id: string) => {
+    persist({ ...availability, [group]: availability[group].filter((s) => s.id !== id) }, 'Slot removed.');
   };
 
-  const handleAddQuickLink = () => {
-    const label = newLinkLabel.trim();
-    const url = newLinkUrl.trim();
-
-    if (!label || !url) {
-      setQuickLinkMessage('Please provide both a label and a URL.');
-      return;
-    }
-
-    if (!/^https?:\/\//.test(url)) {
-      setQuickLinkMessage('URL must start with http:// or https://');
-      return;
-    }
-
-    const nextLinks = [
-      ...quickLinks,
-      {
-        id: `${Date.now()}`,
-        label,
-        url,
-      },
-    ];
-
-    setQuickLinks(nextLinks);
-    setQuickLinksPreference(nextLinks);
-    saveUserSettingsToDb(user?.uid, {
-      quickLinks: nextLinks,
-    });
-    setNewLinkLabel('');
-    setNewLinkUrl('');
-    setQuickLinkMessage('Quick link added.');
+  const updateDraft = (group: SlotGroupKey, field: 'label' | 'startTime' | 'endTime', value: string) => {
+    setDrafts((d) => ({ ...d, [group]: { ...d[group], [field]: value } }));
   };
 
-  const handleRemoveQuickLink = (id: string) => {
-    const nextLinks = quickLinks.filter((link) => link.id !== id);
-    setQuickLinks(nextLinks);
-    setQuickLinksPreference(nextLinks);
-    saveUserSettingsToDb(user?.uid, {
-      quickLinks: nextLinks,
-    });
-    setQuickLinkMessage('Quick link removed.');
-  };
-
-  const handleResetQuickLinks = () => {
-    const defaults = getDefaultQuickLinks();
-    setQuickLinks(defaults);
-    setQuickLinksPreference(defaults);
-    saveUserSettingsToDb(user?.uid, {
-      quickLinks: defaults,
-    });
-    setQuickLinkMessage('Quick links reset to default.');
-  };
-
-  const handleDisconnectGmail = () => {
-    sessionStorage.removeItem('deyweaverGmailAccessToken');
-    sessionStorage.removeItem('deyweaverGmailAccount');
-    localStorage.removeItem('deyweaverGmailEmailCache');
-    setGmailMessage('Gmail disconnected.');
-  };
-
-  if (!isMounted) {
-    return null;
-  }
+  if (!isMounted) return null;
 
   return (
     <div className="max-w-4xl space-y-8">
-      <PageHeader
-        title="Settings"
-        description="Manage your account and preferences."
-      />
+      <PageHeader title="Settings" description="Manage your account and preferences." />
 
-      {/* idk this whole part works lol */}
       <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
         <div className="space-y-4">
           <div className="border-b border-border pb-4">
@@ -224,156 +99,107 @@ export default function SettingsPage() {
       </div>
 
       <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-        <div className="space-y-4">
+        <div className="space-y-6">
           <div className="border-b border-border pb-4">
-            <h2 className="text-2xl font-semibold text-foreground">Weather Location</h2>
+            <h2 className="text-2xl font-semibold text-foreground flex items-center gap-2">
+              <Lock className="h-5 w-5" />
+              Availability & Recurring Commitments
+            </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Choose one: use your device location, or set a manual location.
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-[220px_1fr] sm:items-center">
-            <p className="text-sm font-medium text-foreground">Weather Source</p>
-            <Select value={weatherMode} onValueChange={(value) => setWeatherMode(value as WeatherMode)}>
-              <SelectTrigger className="max-w-sm">
-                <SelectValue placeholder="Select weather source" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="device">Use device location</SelectItem>
-                <SelectItem value="manual">Enter location manually</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-            <Input
-              value={weatherLocation}
-              onChange={(e) => setWeatherLocation(e.target.value)}
-              placeholder="Example: Berlin, London, New York"
-              disabled={weatherMode !== 'manual'}
-            />
-            <Button onClick={handleSaveWeatherLocation}>Save Location</Button>
-          </div>
-          {weatherSavedMessage && <p className="text-sm text-muted-foreground">{weatherSavedMessage}</p>}
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-        <div className="space-y-4">
-          <div className="border-b border-border pb-4">
-            <h2 className="text-2xl font-semibold text-foreground">Quick Links</h2>
-            <p className="mt-2 text-sm text-muted-foreground">Add or remove your custom links for the dashboard quick-launch card.</p>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input
-              value={newLinkLabel}
-              onChange={(e) => setNewLinkLabel(e.target.value)}
-              placeholder="Link label (Example: Gmail)"
-            />
-            <Input
-              value={newLinkUrl}
-              onChange={(e) => setNewLinkUrl(e.target.value)}
-              placeholder="https://example.com"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-3">
-            <Button onClick={handleAddQuickLink} className="gap-2">
-              <Plus className="h-4 w-4" />
-              Add Quick Link
-            </Button>
-            <Button variant="outline" onClick={handleResetQuickLinks}>
-              Reset Defaults
-            </Button>
-          </div>
-
-          <div className="space-y-3">
-            {quickLinks.length > 0 ? (
-              quickLinks.map((link) => (
-                <div key={link.id} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background p-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-foreground">{link.label}</p>
-                    <p className="truncate text-xs text-muted-foreground">{link.url}</p>
-                  </div>
-                  <Button variant="ghost" size="icon" onClick={() => handleRemoveQuickLink(link.id)} aria-label={`Remove ${link.label}`}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">No quick links yet. Add one above.</p>
-            )}
-          </div>
-
-          {quickLinkMessage && <p className="text-sm text-muted-foreground">{quickLinkMessage}</p>}
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-        <div className="space-y-4">
-          <div className="border-b border-border pb-4">
-            <h2 className="text-2xl font-semibold text-foreground">Inbox</h2>
-            <p className="mt-2 text-sm text-muted-foreground">Manage your Gmail connection.</p>
-          </div>
-          <Button variant="outline" onClick={handleDisconnectGmail}>
-            Disconnect Gmail
-          </Button>
-          {gmailMessage && <p className="text-sm text-muted-foreground">{gmailMessage}</p>}
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-        <div className="space-y-4">
-          <div className="border-b border-border pb-4">
-            <h2 className="text-2xl font-semibold text-foreground">Dashboard Widgets</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Choose what appears on your dashboard. These choices are saved to your account in the database.
+              Lock time slots that should never be scheduled over (office, college, commute, etc.). The AI scheduler will
+              respect these blocks when building your day.
             </p>
           </div>
 
-          <div className="space-y-3">
-            <label className="flex items-center justify-between rounded-lg border border-border bg-background p-3">
-              <span className="text-sm font-medium text-foreground">Direct Search</span>
-              <Checkbox
-                checked={widgetPreferences.directSearch}
-                onCheckedChange={(checked) => handleDashboardWidgetToggle('directSearch', checked === true)}
-              />
-            </label>
+          {GROUPS.map((group) => (
+            <SlotGroup
+              key={group.key}
+              title={group.title}
+              description={group.description}
+              placeholder={group.placeholder}
+              slots={availability[group.key]}
+              draft={drafts[group.key]}
+              onDraftChange={(field, value) => updateDraft(group.key, field, value)}
+              onAdd={() => handleAdd(group.key)}
+              onRemove={(id) => handleRemove(group.key, id)}
+            />
+          ))}
 
-            <label className="flex items-center justify-between rounded-lg border border-border bg-background p-3">
-              <span className="text-sm font-medium text-foreground">Weather</span>
-              <Checkbox
-                checked={widgetPreferences.weather}
-                onCheckedChange={(checked) => handleDashboardWidgetToggle('weather', checked === true)}
-              />
-            </label>
-
-            <label className="flex items-center justify-between rounded-lg border border-border bg-background p-3">
-              <span className="text-sm font-medium text-foreground">Quote Of The Day</span>
-              <Checkbox
-                checked={widgetPreferences.quote}
-                onCheckedChange={(checked) => handleDashboardWidgetToggle('quote', checked === true)}
-              />
-            </label>
-
-            <label className="flex items-center justify-between rounded-lg border border-border bg-background p-3">
-              <span className="text-sm font-medium text-foreground">Top News</span>
-              <Checkbox
-                checked={widgetPreferences.news}
-                onCheckedChange={(checked) => handleDashboardWidgetToggle('news', checked === true)}
-              />
-            </label>
-
-            <label className="flex items-center justify-between rounded-lg border border-border bg-background p-3">
-              <span className="text-sm font-medium text-foreground">Quick Links</span>
-              <Checkbox
-                checked={widgetPreferences.quickLinks}
-                onCheckedChange={(checked) => handleDashboardWidgetToggle('quickLinks', checked === true)}
-              />
-            </label>
-          </div>
-
-          {widgetPreferencesMessage && <p className="text-sm text-muted-foreground">{widgetPreferencesMessage}</p>}
+          {message && <p className="text-sm text-muted-foreground">{message}</p>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+interface SlotGroupProps {
+  title: string;
+  description: string;
+  placeholder: string;
+  slots: LockedSlot[];
+  draft: { label: string; startTime: string; endTime: string };
+  onDraftChange: (field: 'label' | 'startTime' | 'endTime', value: string) => void;
+  onAdd: () => void;
+  onRemove: (id: string) => void;
+}
+
+function SlotGroup({ title, description, placeholder, slots, draft, onDraftChange, onAdd, onRemove }: SlotGroupProps) {
+  return (
+    <div className="space-y-3 rounded-xl border border-border bg-background/40 p-4">
+      <div>
+        <h3 className="text-lg font-semibold text-foreground">{title}</h3>
+        <p className="text-xs text-muted-foreground mt-1">{description}</p>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-center">
+        <Input
+          value={draft.label}
+          onChange={(e) => onDraftChange('label', e.target.value)}
+          placeholder={placeholder}
+        />
+        <Input
+          type="time"
+          value={draft.startTime}
+          onChange={(e) => onDraftChange('startTime', e.target.value)}
+          className="w-32"
+        />
+        <Input
+          type="time"
+          value={draft.endTime}
+          onChange={(e) => onDraftChange('endTime', e.target.value)}
+          className="w-32"
+        />
+        <Button onClick={onAdd} className="gap-2">
+          <Plus className="h-4 w-4" /> Add
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        {slots.length === 0 ? (
+          <p className="text-sm text-muted-foreground italic">No locked slots yet.</p>
+        ) : (
+          slots.map((slot) => (
+            <div
+              key={slot.id}
+              className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background p-3"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-foreground">{slot.label}</p>
+                <p className="text-xs text-muted-foreground">
+                  {slot.startTime} – {slot.endTime}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => onRemove(slot.id)}
+                aria-label={`Remove ${slot.label}`}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

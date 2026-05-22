@@ -4,11 +4,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import type { ImportantDate } from '@/types';
+import type { ImportantDate, Task } from '@/types';
 import { getImportantDatesFromLocalStorage, saveImportantDatesToLocalStorage } from '@/lib/important-date-storage';
+import { getTasksFromLocalStorage } from '@/lib/task-storage';
 import { format, parseISO, isValid, startOfDay } from 'date-fns';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { CalendarDays, Star, PlusCircle } from 'lucide-react';
+import { CalendarDays, Star, PlusCircle, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -18,6 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 export function CalendarView() {
   const [currentCalendarDate, setCurrentCalendarDate] = useState<Date | undefined>(new Date());
   const [importantDates, setImportantDates] = useState<ImportantDate[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [isMounted, setIsMounted] = useState(false);
   const [isImportantDateModalOpen, setIsImportantDateModalOpen] = useState(false);
   const [newImportantDateDesc, setNewImportantDateDesc] = useState('');
@@ -27,9 +29,20 @@ export function CalendarView() {
 
   useEffect(() => {
     setIsMounted(true);
-    const loadedImportantDates = getImportantDatesFromLocalStorage();
-    setImportantDates(loadedImportantDates);
+    setImportantDates(getImportantDatesFromLocalStorage());
+    const refreshTasks = () => setTasks(getTasksFromLocalStorage());
+    refreshTasks();
+    window.addEventListener('deyweaver-tasks-updated', refreshTasks);
+    return () => window.removeEventListener('deyweaver-tasks-updated', refreshTasks);
   }, []);
+
+  const tasksForSelectedDay = useMemo(() => {
+    if (!currentCalendarDate) return [];
+    const dayStr = format(currentCalendarDate, 'yyyy-MM-dd');
+    return tasks
+      .filter((t) => t.dueDate && isValid(parseISO(t.dueDate)) && format(parseISO(t.dueDate), 'yyyy-MM-dd') === dayStr)
+      .sort((a, b) => (a.startTime ?? '99:99').localeCompare(b.startTime ?? '99:99'));
+  }, [currentCalendarDate, tasks]);
 
   const importantDatesByDay = useMemo(() => {
     const map = new Map<string, ImportantDate[]>();
@@ -173,24 +186,57 @@ export function CalendarView() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {selectedDayItems.length > 0 ? (
-            <ScrollArea className="h-[calc(100vh-20rem)] max-h-[450px] pr-3">
-              <ul className="space-y-3">
-                {selectedDayItems.map(item => (
-                  <li key={item.id} className="p-3 bg-muted/50 rounded-md shadow-sm">
-                    <div className="flex items-center">
-                      <Star className="h-4 w-4 mr-2 text-accent" />
-                      <span className="font-medium text-sm text-accent-foreground">{item.description}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </ScrollArea>
-          ) : (
-            <p className="text-sm text-muted-foreground text-center py-4">
-              {currentCalendarDate ? "No important dates for this day." : "Select a day to see important dates."}
-            </p>
-          )}
+          <ScrollArea className="h-[calc(100vh-20rem)] max-h-[450px] pr-3">
+            <div className="space-y-4">
+              {tasksForSelectedDay.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Scheduled Tasks</p>
+                  <ul className="space-y-2">
+                    {tasksForSelectedDay.map((task) => (
+                      <li key={task.id} className="p-3 bg-muted/50 rounded-md shadow-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`font-medium text-sm ${task.status === 'done' ? 'line-through text-muted-foreground' : ''}`}>
+                            {task.name}
+                          </span>
+                          {task.startTime && task.endTime && (
+                            <span className="flex items-center text-xs text-muted-foreground whitespace-nowrap">
+                              <Clock className="h-3 w-3 mr-1" />
+                              {task.startTime}–{task.endTime}
+                            </span>
+                          )}
+                        </div>
+                        {task.category && (
+                          <p className="text-xs text-muted-foreground mt-1">{task.category}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {selectedDayItems.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Important Dates</p>
+                  <ul className="space-y-2">
+                    {selectedDayItems.map(item => (
+                      <li key={item.id} className="p-3 bg-muted/50 rounded-md shadow-sm">
+                        <div className="flex items-center">
+                          <Star className="h-4 w-4 mr-2 text-accent" />
+                          <span className="font-medium text-sm text-accent-foreground">{item.description}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {tasksForSelectedDay.length === 0 && selectedDayItems.length === 0 && (
+                <p className="text-sm text-muted-foreground text-center py-4">
+                  {currentCalendarDate ? "Nothing scheduled for this day." : "Select a day to see what's on."}
+                </p>
+              )}
+            </div>
+          </ScrollArea>
         </CardContent>
       </Card>
     </div>

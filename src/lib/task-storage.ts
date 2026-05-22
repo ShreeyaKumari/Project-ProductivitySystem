@@ -30,6 +30,7 @@ function normalizeStoredTasks(rawValue: unknown): Task[] {
       subTasks: Array.isArray(task.subTasks) ? task.subTasks : undefined,
       startTime: typeof task.startTime === 'string' ? task.startTime : undefined,
       endTime: typeof task.endTime === 'string' ? task.endTime : undefined,
+      completedAt: typeof task.completedAt === 'string' ? task.completedAt : undefined,
     }));
 }
 

@@ -6,12 +6,21 @@
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
 
+const LockedSlotSchema = z.object({
+  label: z.string(),
+  startTime: z.string(),
+  endTime: z.string(),
+});
+
 const CreateScheduleInputSchema = z.object({
   scheduleDescription: z
     .string()
     .describe(
       'A natural language description of the desired schedule, e.g., \'Create a daily routine for JEE prep.\' or \'I have a meeting at 4 PM tomorrow.\''
     ),
+  weekdaySlots: z.array(LockedSlotSchema).optional().describe('Locked time slots that recur on weekdays (Mon-Fri). Do NOT schedule anything during these times.'),
+  weekendSlots: z.array(LockedSlotSchema).optional().describe('Locked time slots that recur on weekends (Sat-Sun). Do NOT schedule anything during these times.'),
+  otherSlots: z.array(LockedSlotSchema).optional().describe('Other recurring locked blocks (commute, gym, etc.) that apply every day. Do NOT schedule anything during these times.'),
 });
 export type CreateScheduleInput = z.infer<typeof CreateScheduleInputSchema>;
 
@@ -20,7 +29,9 @@ const AITaskEntrySchema = z.object({
   description: z.string().optional().describe("A brief description of the task."),
   category: z.string().optional().describe("A suggested category for the task (e.g., Work, Study, Personal, Exercise)."),
   priority: z.enum(['low', 'medium', 'high']).optional().describe("The priority of the task ('low', 'medium', 'high'). Default to 'medium' if unsure."),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The suggested due date for the task in YYYY-MM-DD format, if inferable. Omit if not applicable or too general.")
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The suggested due date for the task in YYYY-MM-DD format, if inferable. Omit if not applicable or too general."),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/).optional().describe("Scheduled start time in 24-hour HH:MM format. REQUIRED for any task that occupies a specific slot in the day. Must not overlap with any locked slot."),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/).optional().describe("Scheduled end time in 24-hour HH:MM format. REQUIRED whenever startTime is set. Must be after startTime.")
 });
 
 const CreateScheduleOutputSchema = z.object({
@@ -46,6 +57,28 @@ const createSchedulePrompt = ai.definePrompt({
 
   User's desired schedule: {{{scheduleDescription}}}
 
+  ABSOLUTELY LOCKED TIME SLOTS (the user has already committed these times; do NOT schedule any task during them; route around them in the scheduleText):
+  {{#if weekdaySlots}}
+  Weekdays (Mon-Fri):
+  {{#each weekdaySlots}}
+    - {{this.label}} from {{this.startTime}} to {{this.endTime}}
+  {{/each}}
+  {{/if}}
+  {{#if weekendSlots}}
+  Weekends (Sat-Sun):
+  {{#each weekendSlots}}
+    - {{this.label}} from {{this.startTime}} to {{this.endTime}}
+  {{/each}}
+  {{/if}}
+  {{#if otherSlots}}
+  Daily recurring blocks:
+  {{#each otherSlots}}
+    - {{this.label}} from {{this.startTime}} to {{this.endTime}}
+  {{/each}}
+  {{/if}}
+
+  When generating scheduleText, explicitly show these locked slots in place (labelled), then fit other activities around them. Never overlap a task with a locked slot.
+
   Instructions for Task Generation:
   1.  **Critically analyze the user's 'scheduleDescription'.**
       *   If the input describes a complex plan, multiple activities, or a request to plan a day/period (e.g., "Plan my study day for JEE", "write tasks for my JEE prep of today", "create a workout schedule for the week"), you MUST break down the overall goal into several smaller, specific, and actionable tasks. For example, a "JEE prep" request like "write tasks for my jee prep of today" should result in tasks like "Study Physics - Mechanics for 2 hours", "Solve Chemistry Problems - Stoichiometry (10 problems)", "Revise Math - Algebra chapter 5", etc., NOT a single task named "JEE Prep".
@@ -58,6 +91,7 @@ const createSchedulePrompt = ai.definePrompt({
       *   \\\`category\\\`: (Optional) A suggested category like "Study", "Work", "Personal", "Exercise", "Travel".
       *   \\\`priority\\\`: (Optional) The priority of the task: 'low', 'medium', or 'high'. Default to 'medium' if unsure.
       *   \\\`dueDate\\\`: (Optional) A suggested due date in YYYY-MM-DD format if it can be clearly inferred from the schedule description. Omit if not clear.
+      *   \\\`startTime\\\` and \\\`endTime\\\`: (REQUIRED whenever the task has a clear scheduled slot in the day) 24-hour HH:MM format. These MUST fall outside every locked slot listed above. endTime MUST be strictly after startTime. If you cannot place a task without overlapping a locked slot, shift it to a free window.
   3.  **Output Structure:**
       *   The overall schedule text should be returned in the \\\`scheduleText\\\` field.
       *   The extracted tasks MUST be returned in the \\\`tasks\\\` array. This array's length should reflect the complexity and distinct actions implied by the user's input. If no specific actionable items are identified despite the user's request, the \\\`tasks\\\` array can be empty or omitted.

@@ -8,13 +8,9 @@ import {
   CalendarPlus,
   ListChecks,
   CalendarDays, // ngl this is just here
-  Inbox,
   Settings,
-  LifeBuoy,
   BarChart3, // yeah this thing does its thing
-  MessagesSquare, // this part be doing work fr
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import {
   SidebarMenu,
   SidebarMenuItem,
@@ -27,15 +23,12 @@ const mainNavItems = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/schedule/create', label: 'Create Schedule', icon: CalendarPlus },
   { href: '/tasks', label: 'My Tasks', icon: ListChecks },
-  { href: '/inbox', label: 'Inbox', icon: Inbox },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
   { href: '/analytics', label: 'Analytics', icon: BarChart3 },
 ];
 
 const secondaryNavItems = [
   { href: '/settings', label: 'Settings', icon: Settings },
-  { href: '/help', label: 'Help & Support', icon: LifeBuoy },
-  { href: '/talk-to-founder', label: 'Talk to Founder', icon: MessagesSquare },
 ];
 
 export function SidebarNav() {
@@ -66,7 +59,6 @@ export function SidebarNav() {
       </SidebarGroup>
       <div className="mt-auto">
         <SidebarGroup className="p-2">
-           <SidebarGroupLabel>Support</SidebarGroupLabel>
           <SidebarMenu>{renderNavItems(secondaryNavItems)}</SidebarMenu>
         </SidebarGroup>
       </div>

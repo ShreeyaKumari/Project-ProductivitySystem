@@ -10,14 +10,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { PlusCircle, Search, Filter, ListChecksIcon } from 'lucide-react'; // yeah this thing does its thing
+import { PlusCircle, Search, Filter, ListChecksIcon, Trash2 } from 'lucide-react'; // yeah this thing does its thing
 import { useToast } from '@/hooks/use-toast';
 import { getTasksFromLocalStorage, saveTasksToLocalStorage } from '@/lib/task-storage';
 import { Card, CardContent } from '@/components/ui/card'; // this part be doing work fr
 
 // Sample initial tasks for demonstration - will be overridden by localStorage if present
 const fallbackInitialTasks: Task[] = [
-  { id: 'fallback-1', name: 'Welcome to Dey Weaver!', description: 'Add your first task using the "Add Task" button.', dueDate: new Date().toISOString(), priority: 'medium', status: 'todo', category: 'General' },
+  { id: 'fallback-1', name: 'Welcome!', description: 'Add your first task using the "Add Task" button.', dueDate: new Date().toISOString(), priority: 'medium', status: 'todo', category: 'General' },
 ];
 
 export function TaskList() {
@@ -49,9 +49,14 @@ export function TaskList() {
 
   const handleStatusChange = (taskId: string, status: TaskStatus) => {
     setTasks(prevTasks =>
-      prevTasks.map(task =>
-        task.id === taskId ? { ...task, status } : task
-      )
+      prevTasks.map(task => {
+        if (task.id !== taskId) return task;
+        const completedAt =
+          status === 'done'
+            ? task.completedAt ?? new Date().toISOString()
+            : undefined;
+        return { ...task, status, completedAt };
+      })
     );
     toast({ title: "Task Updated", description: `Task status changed to ${status}.` });
   };
@@ -97,13 +102,22 @@ export function TaskList() {
     setEditingTask(null);
   };
 
-  const filteredTasks = tasks.filter(task => {
-    const matchesSearchTerm = task.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                              (task.description && task.description.toLowerCase().includes(searchTerm.toLowerCase()));
-    const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
-    const matchesPriority = priorityFilter === 'all' || task.priority === priorityFilter;
-    return matchesSearchTerm && matchesStatus && matchesPriority;
-  });
+  const filteredTasks = tasks
+    .filter(task => {
+      const matchesSearchTerm = task.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                                (task.description && task.description.toLowerCase().includes(searchTerm.toLowerCase()));
+      const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
+      const matchesPriority = priorityFilter === 'all' || task.priority === priorityFilter;
+      return matchesSearchTerm && matchesStatus && matchesPriority;
+    })
+    .sort((a, b) => {
+      const dateA = a.dueDate ?? '';
+      const dateB = b.dueDate ?? '';
+      if (dateA !== dateB) return dateA.localeCompare(dateB);
+      const timeA = a.startTime ?? '99:99';
+      const timeB = b.startTime ?? '99:99';
+      return timeA.localeCompare(timeB);
+    });
 
   if (!isLoaded) {
     // idk this does stuff lol
@@ -150,9 +164,27 @@ export function TaskList() {
             </SelectContent>
           </Select>
         </div>
-        <Button onClick={handleOpenModalForNew} className="w-full sm:w-auto">
-          <PlusCircle className="mr-2 h-5 w-5" /> Add Task
-        </Button>
+        <div className="flex gap-2 w-full sm:w-auto">
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (tasks.length === 0) {
+                toast({ title: 'No tasks to clear', description: 'Your task list is already empty.' });
+                return;
+              }
+              if (window.confirm(`Delete all ${tasks.length} task(s)? This cannot be undone.`)) {
+                setTasks([]);
+                toast({ title: 'Tasks cleared', description: 'All tasks have been removed.' });
+              }
+            }}
+            className="flex-1 sm:flex-none"
+          >
+            <Trash2 className="mr-2 h-4 w-4" /> Reset
+          </Button>
+          <Button onClick={handleOpenModalForNew} className="flex-1 sm:flex-none">
+            <PlusCircle className="mr-2 h-5 w-5" /> Add Task
+          </Button>
+        </div>
       </div>
 
       {filteredTasks.length > 0 ? (

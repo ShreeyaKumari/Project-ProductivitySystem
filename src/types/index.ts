@@ -19,6 +19,7 @@ export interface Task {
   category?: string; // kinda important maybe
   startTime?: string; // ngl this is just here
   endTime?: string; // yeah this thing does its thing
+  completedAt?: string;
 }
 
 // For Dynamic Task Reallocation input

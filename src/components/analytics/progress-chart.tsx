@@ -15,19 +15,19 @@ const chartConfig = {
   },
   todo: {
     label: 'To Do',
-    color: 'hsl(var(--chart-3))', // yeah this thing does its thing
+    color: '#94a3b8',
   },
   inprogress: {
     label: 'In Progress',
-    color: 'hsl(var(--chart-4))', // quick thing here dont mind
+    color: '#3b82f6',
   },
   done: {
     label: 'Done',
-    color: 'hsl(var(--chart-1))', // ngl this is just here
+    color: '#22c55e',
   },
-   blocked: {
+  blocked: {
     label: 'Blocked',
-    color: 'hsl(var(--destructive))', // yeah this thing does its thing
+    color: '#ef4444',
   },
 } satisfies ChartConfig;
 

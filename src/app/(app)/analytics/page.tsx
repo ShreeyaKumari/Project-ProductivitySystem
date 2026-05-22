@@ -1,6 +1,5 @@
 import { ProgressPieChart } from '@/components/analytics/progress-chart';
 import { LifeBalanceChart } from '@/components/analytics/life-balance-chart';
-import { EfficiencyScore } from '@/components/analytics/efficiency-score';
 import { BurnoutPredictor } from '@/components/analytics/burnout-predictor';
 import { PageHeader } from '@/components/layout/page-header';
 
@@ -18,8 +17,7 @@ export default function AnalyticsPage() {
         <ProgressPieChart />
         <LifeBalanceChart />
       </div>
-      <div className="grid gap-6 md:grid-cols-2">
-        <EfficiencyScore />
+      <div className="grid gap-6 md:grid-cols-1">
         <BurnoutPredictor />
       </div>
     </div>
